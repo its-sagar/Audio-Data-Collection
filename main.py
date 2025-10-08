@@ -274,8 +274,6 @@ async def record_page(request: Request):
 
     ensure_user_text_exists(user_name)
 
-    # ✅ Check if this user already recorded their own name
-    from gcs_utils import has_user_recorded_own_name
     already_recorded = has_user_recorded_own_name(user_email, user_name)
 
     if already_recorded:

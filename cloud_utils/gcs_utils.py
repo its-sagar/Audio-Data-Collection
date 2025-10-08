@@ -19,27 +19,14 @@ def get_clients():
     if _firestore_client and _storage_client:
         return _firestore_client, _storage_client
 
-    creds = None
-    creds_path = os.getenv("GOOGLE_APPLICATION_CREDENTIALS")
-    creds_json = os.getenv("GOOGLE_APPLICATION_CREDENTIALS_JSON")
-
-    if creds_path and os.path.exists(creds_path):
-        with open(creds_path) as f:
-            creds = service_account.Credentials.from_service_account_info(json.load(f))
-    elif creds_json:
-        creds = service_account.Credentials.from_service_account_info(json.loads(creds_json))
-
-    if creds:
-        _firestore_client = firestore.Client(credentials=creds, project=creds.project_id, database="audio-database")
-        _storage_client = storage.Client(credentials=creds, project=creds.project_id)
-    else:
-        _firestore_client = firestore.Client(database="audio-database")
-        _storage_client = storage.Client()
+    _firestore_client = firestore.Client(database="audio-database")
+    _storage_client = storage.Client()
 
     return _firestore_client, _storage_client
 
 # Get cached clients
 firestore_client, storage_client = get_clients()
+
 
 # -----------------------------------
 # GCS Upload

@@ -11,19 +11,16 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from fastapi.middleware import Middleware
 from authlib.integrations.starlette_client import OAuth
 from google.cloud import firestore
-from dotenv import load_dotenv
-from gcs_utils import (
-    upload_to_gcs,
-    save_recording_metadata,
-    search_recordings_by_text,
-    get_next_unrecorded_text,
-    mark_text_as_recorded,
-    add_text_entries,
-    get_recording_progress,
-    ensure_user_text_exists,
-    get_text_for_user,
-    firestore_client,
-)
+from dotenv import load_dotenv. 
+
+
+CLOUD_PROVIDER = os.getenv("CLOUD_PROVIDER", "gcp")
+
+if CLOUD_PROVIDER == "azure":
+    from cloud_utils.azure_utils import *
+else:
+    from cloud_utils.gcp_utils import *
+
 
 # -------------------------------------------------
 # Load environment variables
@@ -291,6 +288,11 @@ async def record_page(request: Request):
         "components/record_tab.html",
         {"request": request, "user": user, "next_text": next_text},
     )
+
+
+@app.get("/ping")
+def ping():
+    return {"message": "pong"}
 
 
 

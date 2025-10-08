@@ -272,15 +272,26 @@ async def next_text_api():
 @app.get("/record", response_class=HTMLResponse)
 async def record_page(request: Request):
     user = get_current_user(request)
-    if not user:
-        return RedirectResponse(url="/login")
+    user_name = user.get("name") or user.get("email")
+    user_email = user.get("email")
 
-    ensure_user_text_exists(user.get("name") or user.get("email"))
-    next_text = get_text_for_user(user.get("name") or user.get("email"))
+    ensure_user_text_exists(user_name)
+
+    # ✅ Check if this user already recorded their own name
+    from gcs_utils import has_user_recorded_own_name
+    already_recorded = has_user_recorded_own_name(user_email, user_name)
+
+    if already_recorded:
+        next_text = get_text_for_user(user_name)
+    else:
+        # Force them to record their name first, even if others did
+        next_text = {"text": user_name, "id": None}
+
     return templates.TemplateResponse(
         "components/record_tab.html",
         {"request": request, "user": user, "next_text": next_text},
     )
+
 
 
 if __name__ == "__main__":

@@ -4,31 +4,46 @@ import uuid
 from google.cloud import storage, firestore
 from google.oauth2 import service_account
 
+# -----------------------------------
+# Global singleton clients
+# -----------------------------------
+_firestore_client = None
+_storage_client = None
+
 BUCKET_NAME = "voice-app-audios"
-creds = None
 
-# -------------------------------------------------
-# Credentials setup
-# -------------------------------------------------
-creds_path = os.getenv("GOOGLE_APPLICATION_CREDENTIALS")
-creds_json = os.getenv("GOOGLE_APPLICATION_CREDENTIALS_JSON")
+def get_clients():
+    """Initialize and cache Firestore & Storage clients only once."""
+    global _firestore_client, _storage_client
 
-if creds_path and os.path.exists(creds_path):
-    with open(creds_path) as f:
-        creds = service_account.Credentials.from_service_account_info(json.load(f))
-elif creds_json:
-    creds = service_account.Credentials.from_service_account_info(json.loads(creds_json))
+    if _firestore_client and _storage_client:
+        return _firestore_client, _storage_client
 
-if creds:
-    firestore_client = firestore.Client(credentials=creds, project=creds.project_id, database="audio-database")
-    storage_client = storage.Client(credentials=creds, project=creds.project_id)
-else:
-    firestore_client = firestore.Client(database="audio-database")
-    storage_client = storage.Client()
+    creds = None
+    creds_path = os.getenv("GOOGLE_APPLICATION_CREDENTIALS")
+    creds_json = os.getenv("GOOGLE_APPLICATION_CREDENTIALS_JSON")
 
-# -------------------------------------------------
-# GCS upload
-# -------------------------------------------------
+    if creds_path and os.path.exists(creds_path):
+        with open(creds_path) as f:
+            creds = service_account.Credentials.from_service_account_info(json.load(f))
+    elif creds_json:
+        creds = service_account.Credentials.from_service_account_info(json.loads(creds_json))
+
+    if creds:
+        _firestore_client = firestore.Client(credentials=creds, project=creds.project_id, database="audio-database")
+        _storage_client = storage.Client(credentials=creds, project=creds.project_id)
+    else:
+        _firestore_client = firestore.Client(database="audio-database")
+        _storage_client = storage.Client()
+
+    return _firestore_client, _storage_client
+
+# Get cached clients
+firestore_client, storage_client = get_clients()
+
+# -----------------------------------
+# GCS Upload
+# -----------------------------------
 def upload_to_gcs(file_data, filename, content_type):
     bucket = storage_client.bucket(BUCKET_NAME)
     blob_name = f"uploads/{uuid.uuid4()}_{filename}"
@@ -37,9 +52,9 @@ def upload_to_gcs(file_data, filename, content_type):
     blob.make_public()
     return blob.public_url
 
-# -------------------------------------------------
-# Firestore operations
-# -------------------------------------------------
+# -----------------------------------
+# Firestore Operations
+# -----------------------------------
 def save_recording_metadata(user_email, audio_url, transcript, user_name=None):
     doc_ref = firestore_client.collection("recordings").document()
     doc_ref.set({
@@ -51,7 +66,6 @@ def save_recording_metadata(user_email, audio_url, transcript, user_name=None):
     })
 
 def search_recordings_by_text(query_text: str):
-    """Search Firestore recordings that contain the given text."""
     results = []
     recordings_ref = firestore_client.collection("recordings")
     for doc in recordings_ref.stream():
@@ -61,7 +75,6 @@ def search_recordings_by_text(query_text: str):
     return results
 
 def get_next_unrecorded_text():
-    """Fetch the next text that does not yet have an audio recording."""
     docs = (
         firestore_client.collection("texts")
         .where(filter=firestore.FieldFilter("recorded", "==", False))
@@ -96,7 +109,6 @@ def get_recording_progress():
     }
 
 def ensure_user_text_exists(user_name: str):
-    """Add user's name to texts if it's not already present."""
     texts_ref = firestore_client.collection("texts")
     query = (
         texts_ref
@@ -109,7 +121,6 @@ def ensure_user_text_exists(user_name: str):
         texts_ref.add({"text": user_name, "recorded": False})
 
 def get_text_for_user(user_name: str):
-    """Return user's own text if not recorded, else next unrecorded text."""
     texts_ref = firestore_client.collection("texts")
     user_texts = (
         texts_ref
@@ -125,7 +136,6 @@ def get_text_for_user(user_name: str):
     return get_next_unrecorded_text()
 
 def has_user_recorded_own_name(user_email: str, user_name: str) -> bool:
-    """Check if this user has already recorded their own name."""
     recordings_ref = firestore_client.collection("recordings")
     docs = (
         recordings_ref

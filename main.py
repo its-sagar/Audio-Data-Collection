@@ -281,3 +281,8 @@ async def record_page(request: Request):
         "components/record_tab.html",
         {"request": request, "user": user, "next_text": next_text},
     )
+
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run("main:app", host="0.0.0.0", port=int(os.environ.get("PORT", 8080)))

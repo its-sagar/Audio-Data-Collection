@@ -8,10 +8,21 @@ from google.oauth2 import service_account
 
 BUCKET_NAME = "voice-app-audios"
 
+creds = None
 
+# For Google Cloud Run (file path)
+creds_path = os.getenv("GOOGLE_APPLICATION_CREDENTIALS")
+
+# For Render (inline JSON string)
 creds_json = os.getenv("GOOGLE_APPLICATION_CREDENTIALS_JSON")
-if creds_json:
+
+if creds_path and os.path.exists(creds_path):
+    with open(creds_path) as f:
+        creds = service_account.Credentials.from_service_account_info(json.load(f))
+elif creds_json:
     creds = service_account.Credentials.from_service_account_info(json.loads(creds_json))
+
+if creds:
     firestore_client = firestore.Client(credentials=creds, project=creds.project_id, database="audio-database")
     storage_client = storage.Client(credentials=creds, project=creds.project_id)
 else:

@@ -1,27 +1,45 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-  <title>Vaani Dashboard</title>
+  <title>Vaani : Giving Voice to Names</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <script src="https://cdn.tailwindcss.com"></script>
   <script defer src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js"></script>
   <style>
     [x-cloak] { display: none !important; }
+
+    /* Better font scaling for mobile */
+    body {
+      font-size: 16px;
+      line-height: 1.5;
+    }
+
+    @media (max-width: 640px) {
+      body {
+        font-size: 17px;
+        line-height: 1.6;
+      }
+
+      h1, h2, h3 {
+        line-height: 1.3;
+      }
+    }
   </style>
 </head>
 
-<body class="bg-gradient-to-br from-indigo-50 to-blue-100 min-h-screen font-sans relative">
+<body class="bg-gradient-to-br from-indigo-50 to-blue-100 min-h-screen font-sans text-gray-800">
 
-  <div x-data="{ tab: 'record' }"
-       class="flex flex-col min-h-screen max-w-md mx-auto bg-white shadow-lg rounded-t-3xl overflow-hidden relative">
+  <div 
+    x-data="{ tab: 'record' }"
+    class="flex flex-col min-h-screen w-full max-w-lg mx-auto bg-white shadow-lg rounded-t-3xl overflow-hidden relative sm:max-w-md sm:rounded-3xl sm:shadow-xl">
 
     <!-- Main Content -->
-    <div class="flex-1 overflow-y-auto p-4">
-<template x-if="tab === 'record'">
-  <div x-transition>
-    {% include 'components/record_tab.html' %}
-  </div>
-</template>
-
+    <div class="flex-1 overflow-y-auto p-4 sm:p-6">
+      <template x-if="tab === 'record'">
+        <div x-transition>
+          {% include 'components/record_tab.html' %}
+        </div>
+      </template>
 
       <template x-if="tab === 'search'">
         <div x-transition>
@@ -45,47 +63,52 @@
     </div>
 
     <!-- Bottom Navigation Bar -->
-    <nav class="fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-white border-t border-gray-200 flex justify-around items-center h-16 shadow-lg">
+    <nav class="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 flex justify-around items-center h-16 shadow-lg max-w-lg mx-auto sm:max-w-md">
       
       <!-- Record Tab -->
-      <button @click="tab='record'"
-              :class="tab==='record' ? 'text-indigo-700 font-semibold border-t-4 border-indigo-700 pt-1' : 'text-gray-500'"
-              class="flex flex-col items-center transition-all duration-200">
+      <button 
+        @click="tab='record'"
+        :class="tab==='record' ? 'text-indigo-700 font-semibold border-t-4 border-indigo-700 pt-1' : 'text-gray-500'"
+        class="flex flex-col items-center transition-all duration-200 text-sm sm:text-base">
         🎤
-        <span class="text-xs">Record</span>
+        <span class="text-xs sm:text-sm">Record</span>
       </button>
 
       <!-- Search Tab -->
-      <button @click="tab='search'"
-              :class="tab==='search' ? 'text-indigo-700 font-semibold border-t-4 border-indigo-700 pt-1' : 'text-gray-500'"
-              class="flex flex-col items-center transition-all duration-200">
+      <button 
+        @click="tab='search'"
+        :class="tab==='search' ? 'text-indigo-700 font-semibold border-t-4 border-indigo-700 pt-1' : 'text-gray-500'"
+        class="flex flex-col items-center transition-all duration-200 text-sm sm:text-base">
         🔍
-        <span class="text-xs">Search</span>
+        <span class="text-xs sm:text-sm">Search</span>
       </button>
 
       <!-- Progress Tab -->
-      <button @click="tab='progress'"
-              :class="tab==='progress' ? 'text-indigo-700 font-semibold border-t-4 border-indigo-700 pt-1' : 'text-gray-500'"
-              class="flex flex-col items-center transition-all duration-200">
+      <button 
+        @click="tab='progress'"
+        :class="tab==='progress' ? 'text-indigo-700 font-semibold border-t-4 border-indigo-700 pt-1' : 'text-gray-500'"
+        class="flex flex-col items-center transition-all duration-200 text-sm sm:text-base">
         📊
-        <span class="text-xs">Progress</span>
+        <span class="text-xs sm:text-sm">Progress</span>
       </button>
 
       <!-- Admin Tab -->
       {% if user.email == ADMIN_EMAIL %}
-      <button @click="tab='admin'"
-              :class="tab==='admin' ? 'text-indigo-700 font-semibold border-t-4 border-indigo-700 pt-1' : 'text-gray-500'"
-              class="flex flex-col items-center transition-all duration-200">
+      <button 
+        @click="tab='admin'"
+        :class="tab==='admin' ? 'text-indigo-700 font-semibold border-t-4 border-indigo-700 pt-1' : 'text-gray-500'"
+        class="flex flex-col items-center transition-all duration-200 text-sm sm:text-base">
         ⚙️
-        <span class="text-xs">Admin</span>
+        <span class="text-xs sm:text-sm">Admin</span>
       </button>
       {% endif %}
 
       <!-- Logout -->
-      <button @click="window.location='/logout'"
-              class="flex flex-col items-center text-gray-500 hover:text-indigo-600 transition-all duration-200">
+      <button 
+        @click="window.location='/logout'"
+        class="flex flex-col items-center text-gray-500 hover:text-indigo-600 transition-all duration-200 text-sm sm:text-base">
         🚪
-        <span class="text-xs">Logout</span>
+        <span class="text-xs sm:text-sm">Logout</span>
       </button>
     </nav>
 

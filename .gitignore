@@ -223,4 +223,5 @@ __marimo__/
 # Credentials
 service_account.json
 .env
+.dockerignore
 

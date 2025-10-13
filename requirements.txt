@@ -1,22 +1,14 @@
-# Core framework
-fastapi==0.115.0
-uvicorn==0.32.0
-
-# Templates & Sessions
-jinja2==3.1.4
-itsdangerous==2.2.0
-python-multipart==0.0.9
-
-# Google OAuth & Authlib
-authlib==1.3.1
-requests==2.32.3
-
-# Google Cloud SDKs
-google-cloud-storage==2.18.2
-google-cloud-firestore==2.16.0
-google-auth==2.35.0
-google-auth-oauthlib==1.2.1
-
-# Utilities
-python-dotenv==1.0.1
-httpx==0.27.2
+fastapi>=0.110.0
+starlette>=0.27.0
+uvicorn[standard]>=0.29.0
+jinja2
+itsdangerous
+python-multipart
+authlib
+requests
+google-cloud-storage
+google-cloud-firestore
+google-auth
+google-auth-oauthlib
+python-dotenv
+httpx

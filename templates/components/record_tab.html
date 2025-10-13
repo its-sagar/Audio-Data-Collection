@@ -3,10 +3,8 @@
 
   <div class="flex items-center gap-3 mb-3">
     <label for="text" class="text-gray-600 font-medium whitespace-nowrap">Text:</label>
-    <input id="text" type="text"
-           class="border flex-1 p-2 rounded"
-           value="{{ next_text.text if next_text else '' }}"
-           placeholder="Enter text..." />
+    <input id="text" type="text" class="border flex-1 p-2 rounded" value="{{ next_text.text if next_text else '' }}"
+      placeholder="Enter Name...">
     <input id="text_id" type="hidden" value="{{ next_text.id if next_text else '' }}">
   </div>
 
@@ -14,27 +12,35 @@
 
   <div class="flex justify-center gap-4 mt-4">
     <button id="recordBtn"
-            class="bg-indigo-600 text-white px-6 py-2 rounded-full flex items-center gap-2 transition-all duration-300 hover:scale-105">
+      class="bg-indigo-600 text-white px-6 py-2 rounded-full flex items-center gap-2 transition-all duration-300 hover:scale-105">
       🎙️ <span>Record</span>
     </button>
 
     <button id="uploadBtn"
-            class="bg-green-600 text-white px-6 py-2 rounded-full flex items-center gap-2 transition-all duration-300 hover:scale-105 disabled:opacity-50"
-            disabled>
+      class="bg-green-600 text-white px-6 py-2 rounded-full flex items-center gap-2 transition-all duration-300 hover:scale-105 disabled:opacity-50"
+      disabled>
       ⬆️ <span>Add</span>
     </button>
   </div>
 
   <div id="statusOverlay"
-       class="absolute inset-0 bg-gray-100 bg-opacity-70 flex items-center justify-center text-lg text-indigo-600 font-semibold hidden animate-pulse">
+    class="absolute inset-0 bg-gray-100 bg-opacity-70 flex items-center justify-center text-lg text-indigo-600 font-semibold hidden animate-pulse">
     Uploading…
   </div>
 
   <style>
     @keyframes pulse-glow {
-      0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
-      50% { box-shadow: 0 0 15px 5px rgba(239, 68, 68, 0.2); }
+
+      0%,
+      100% {
+        box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7);
+      }
+
+      50% {
+        box-shadow: 0 0 15px 5px rgba(239, 68, 68, 0.2);
+      }
     }
+
     .recording {
       background-color: #ef4444 !important;
       animation: pulse-glow 1s infinite;
@@ -47,6 +53,8 @@
     const uploadBtn = document.getElementById("uploadBtn");
     const audioPlayback = document.getElementById("audioPlayback");
     const overlay = document.getElementById("statusOverlay");
+    const textInput = document.getElementById("text");
+    const textIdInput = document.getElementById("text_id");
 
     recordBtn.onclick = async () => {
       if (!isRecording) {
@@ -69,7 +77,7 @@
           uploadBtn.disabled = false;
         };
       } else {
-        // Stop recording (and allow rerecord)
+        // Stop recording (allow re-record)
         mediaRecorder.stop();
         recordBtn.classList.remove("recording");
         recordBtn.querySelector("span").innerText = "Record";
@@ -84,30 +92,40 @@
 
       const formData = new FormData();
       formData.append("file", recordedBlob, "recording.webm");
-      formData.append("text", document.getElementById("text").value);
-      formData.append("text_id", document.getElementById("text_id").value);
+      formData.append("text", textInput.value.trim());
+      const textIdValue = textIdInput.value.trim();
+      if (textIdValue) {
+        formData.append("text_id", textIdValue);
+      }
 
       try {
-        const res = await fetch("/upload-audio/", { method: "POST", body: formData });
+        const res = await fetch("/upload-audio", { method: "POST", body: formData });
+        const data = await res.json();  // parse response
+
         if (res.ok) {
           overlay.textContent = "Uploaded ✅";
+          console.log("✅ Server response:", data);
           setTimeout(() => overlay.classList.add("hidden"), 800);
           await fetchNextText();
           audioPlayback.classList.add("hidden");
           uploadBtn.disabled = true;
           recordedBlob = null;
-        } else throw new Error();
-      } catch {
+        } else {
+          throw new Error(`Server error: ${res.status}`);
+        }
+      } catch (err) {
+        console.error("❌ Upload error:", err);
         overlay.textContent = "❌ Upload failed";
         setTimeout(() => overlay.classList.add("hidden"), 1500);
       }
+
     };
 
     async function fetchNextText() {
       const res = await fetch("/next-text");
       const data = await res.json();
-      document.getElementById("text").value = data.text || "All recordings complete!";
-      document.getElementById("text_id").value = data.id || "";
+      textInput.value = data.text || "All recordings complete!";
+      textIdInput.value = data.id || "";
     }
   </script>
 </div>

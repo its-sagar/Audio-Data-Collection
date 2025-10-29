@@ -1,8 +1,141 @@
-<div class="bg-white rounded-2xl shadow-xl p-6">
-  <h2 class="text-2xl font-bold text-indigo-700 mb-4">⚙️ Admin Tools</h2>
-  <div class="flex flex-wrap gap-3">
+<div class="bg-white rounded-2xl shadow-xl p-6 space-y-6"
+     x-data="adminStats()"
+     x-init="loadStats()">
+
+  <h2 class="text-2xl font-bold text-indigo-700 mb-2">⚙️ Admin Tools</h2>
+
+  <div class="flex flex-wrap gap-3 mb-4">
     <a href="/import-texts" class="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700">📥 Import CSV</a>
-    <a href="/progress" class="bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700">📊 View Progress</a>
     <a href="/admin" class="bg-gray-600 text-white px-4 py-2 rounded-lg hover:bg-gray-700">📋 View All Recordings</a>
+    <button @click="loadStats()" class="bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700">🔄 Refresh</button>
   </div>
+
+  <h3 class="text-xl font-semibold text-indigo-700 mb-3">📊 Voice Dataset Stats</h3>
+
+  <template x-if="loading">
+    <p class="text-gray-500">Loading stats...</p>
+  </template>
+
+  <template x-if="error">
+    <p class="text-red-600" x-text="error"></p>
+  </template>
+
+  <template x-if="stats && !loading && !error">
+    <div class="space-y-3">
+      <div class="grid grid-cols-2 gap-4 text-sm sm:text-base">
+        <p><strong>Total Texts:</strong> <span x-text="stats.total_texts"></span></p>
+        <p><strong>Total Unique Names:</strong> <span x-text="stats.total_unique_names"></span></p>
+        <p><strong>Total Recordings:</strong> <span x-text="stats.total_recordings"></span></p>
+        <p><strong>Total Contributors:</strong> <span x-text="stats.total_contributors"></span></p>
+        <p><strong>Pending Recordings:</strong> <span x-text="stats.pending_count"></span></p>
+        <p><strong>Coverage %:</strong> <span x-text="(stats.coverage_percent ?? 0) + '%'"></span></p>
+      </div>
+
+      <h4 class="text-lg font-semibold mt-4">👥 Contributors</h4>
+      <div class="overflow-x-auto border border-gray-200 rounded-lg">
+        <table class="w-full text-sm">
+          <thead class="bg-gray-100 border-b border-gray-300">
+            <tr>
+              <th class="px-2 py-2 text-left">Email</th>
+              <th class="px-2 py-2 text-right">Recordings</th>
+              <th class="px-2 py-2 text-right">Unique Names</th>
+            </tr>
+          </thead>
+          <tbody>
+            <template x-if="(!stats.contributors || stats.contributors.length === 0)">
+              <tr><td class="px-2 py-3 text-gray-500" colspan="3">No contributors yet.</td></tr>
+            </template>
+            <template x-for="contrib in (stats.contributors || [])" :key="contrib.email">
+              <tr class="border-b hover:bg-gray-50">
+                <td class="px-2 py-2" x-text="contrib.email"></td>
+                <td class="px-2 py-2 text-right" x-text="contrib.total_recordings"></td>
+                <td class="px-2 py-2 text-right" x-text="contrib.unique_names_recorded"></td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+
+      <div x-show="stats && stats.daily_trend && stats.daily_trend.length > 0" class="mt-6">
+        <h4 class="text-lg font-semibold mb-2">📈 Daily Recording Trend (Last 30 Days)</h4>
+        <canvas id="trendChart" class="w-full h-48"></canvas>
+      </div>
+    </div>
+  </template>
 </div>
+
+<!-- 📊 Chart.js -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+  function adminStats() {
+    return {
+      stats: null,
+      loading: true,
+      error: null,
+      _chart: null,
+
+      async loadStats() {
+        this.loading = true;
+        this.error = null;
+        try {
+          const res = await fetch('/admin/voice-stats', { headers: { 'Accept': 'application/json' } });
+          if (!res.ok) {
+            if (res.status === 403) {
+              this.error = 'Access denied (403). You must be an admin to view stats.';
+            } else {
+              this.error = `Failed to load stats (HTTP ${res.status}).`;
+            }
+            this.loading = false;
+            return;
+          }
+          const data = await res.json();
+          this.stats = data;
+          this.loading = false;
+
+          // Render chart if data available and Chart.js present
+          if (data.daily_trend && Array.isArray(data.daily_trend) && data.daily_trend.length > 0) {
+            this.renderChart(data.daily_trend);
+          } else {
+            this.destroyChart();
+          }
+        } catch (e) {
+          console.error(e);
+          this.error = 'Failed to load stats.';
+          this.loading = false;
+        }
+      },
+
+      renderChart(trend) {
+        try {
+          if (typeof Chart === 'undefined') return; // Chart.js not loaded
+          const ctx = document.getElementById('trendChart');
+          if (!ctx) return;
+
+          const labels = trend.map(item => item.date);
+          const counts = trend.map(item => item.count);
+
+          this.destroyChart();
+
+          this._chart = new Chart(ctx, {
+            type: 'line',
+            data: {
+              labels,
+              datasets: [{
+                label: 'Recordings per Day',
+                data: counts,
+                borderColor: '#4f46e5',
+                backgroundColor: 'rgba(79, 70, 229, 0.15)',
+                fill: true,
+                tension: 0.3,
+                pointRadius: 2
+              }]
+            },
+            options: {
+              responsive: true,
+              plugins: { legend: { display: false } },
+              scales: {
+                x: { ticks: { maxTicksLimit: 7 }, grid: { display: false } },
+                y: { beginAtZero: true, precision: 0 }
+              }
+            }
+          });

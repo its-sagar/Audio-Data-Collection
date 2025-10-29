@@ -224,4 +224,14 @@ __marimo__/
 service_account.json
 .env
 .dockerignore
-
+deploy.sh 
+extract_names.py 
+service_account.json
+*.csv
+wiki.py
+startup.sh
+list_names.py
+indian*
+extract_names.py
+list_names.py
+startup.sh

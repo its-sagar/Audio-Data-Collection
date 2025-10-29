@@ -1,14 +1,19 @@
 import os
 import csv
 import logging
+from functools import wraps
+from collections import defaultdict, Counter
+from typing import Optional
+from datetime import datetime, timedelta, timezone
+
 from fastapi import FastAPI, Request, UploadFile, Form, File
 from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from fastapi.middleware import Middleware
+from fastapi.middleware.httpsredirect import HTTPSRedirectMiddleware  # (not used but fine)
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.middleware.base import BaseHTTPMiddleware
-from fastapi.middleware import Middleware
-from fastapi.middleware.httpsredirect import HTTPSRedirectMiddleware
 
 from authlib.integrations.starlette_client import OAuth
 from google.cloud import firestore
@@ -32,6 +37,20 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 # ---------------------------------------
 load_dotenv()
 ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "youradmin@gmail.com")
+
+# Comma-separated list of admin emails (case-insensitive)
+ADMIN_EMAILS = {
+    e.strip().lower()
+    for e in os.getenv("ADMIN_EMAILS", "").split(",")
+    if e.strip()
+}
+# Back-compat: if single ADMIN_EMAIL is set, include it too
+if ADMIN_EMAIL:
+    ADMIN_EMAILS.add(ADMIN_EMAIL.strip().lower())
+
+def is_admin_email(email: str | None) -> bool:
+    return bool(email) and email.lower() in ADMIN_EMAILS
+
 ENVIRONMENT = os.getenv("ENVIRONMENT", "development")
 BASE_URL = os.getenv("BASE_URL", "")
 logger.info(f"ENVIRONMENT loaded as: {repr(ENVIRONMENT)}")
@@ -50,7 +69,7 @@ else:
 # ---------------------------------------
 class AuthMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
-        public_paths = ("/login", "/auth", "/static", "/favicon.ico", "/ping")
+        public_paths = ("/login", "/auth", "/static", "/favicon.ico", "/ping", "/healthz")
         if any(request.url.path.startswith(p) for p in public_paths):
             return await call_next(request)
 
@@ -64,9 +83,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
 # ---------------------------------------
 # Middleware Setup
 # ---------------------------------------
-middleware = []
-
-middleware += [
+middleware = [
     Middleware(
         SessionMiddleware,
         secret_key=os.getenv("SESSION_SECRET", "Anaya"),
@@ -76,8 +93,35 @@ middleware += [
     Middleware(AuthMiddleware)
 ]
 
-
 app = FastAPI(middleware=middleware)
+
+def require_admin(handler):
+    @wraps(handler)
+    async def _inner(*args, **kwargs):
+        # Find Request from args/kwargs (works for FastAPI endpoints)
+        request = kwargs.get("request")
+        if request is None and args:
+            for a in args:
+                try:
+                    from starlette.requests import Request as _Req
+                    if isinstance(a, _Req):
+                        request = a
+                        break
+                except Exception:
+                    pass
+
+        user = get_current_user(request) if request else None
+        ok = bool(user) and is_admin_email(user.get("email"))
+
+        if ok:
+            return await handler(*args, **kwargs)
+
+        # Decide response type by Accept header (HTML vs JSON)
+        accept = (request.headers.get("accept") or "").lower() if request else ""
+        if "text/html" in accept:
+            return HTMLResponse("<h3>Access denied: Admins only.</h3>", status_code=403)
+        return JSONResponse({"error": "Forbidden"}, status_code=403)
+    return _inner
 
 # ---------------------------------------
 # Log every request
@@ -162,17 +206,25 @@ async def dashboard(request: Request):
     user = get_current_user(request)
     if not user:
         return RedirectResponse(url="/login")
+    user_email = user.get("email") if user else None
+    is_admin = is_admin_email(user_email)
     next_text = get_text_for_user(user_email=user.get('email'), user_name=user.get("name"))
     stats = get_recording_progress()
+
     return templates.TemplateResponse(
         "dashboard.html",
-        {"request": request, "user": user, "stats": stats, "ADMIN_EMAIL": ADMIN_EMAIL, "next_text": next_text},
+        {
+            "request": request,
+            "user": user,
+            "stats": stats,
+            "is_admin": is_admin,
+            "next_text": next_text,
+        },
     )
 
 # ---------------------------------------
 # Audio Upload API
 # ---------------------------------------
-from fastapi.responses import JSONResponse
 import traceback
 
 @app.post("/upload-audio")
@@ -266,10 +318,9 @@ async def search_api(query: str = ""):
 # Admin & Text Management Routes
 # ---------------------------------------
 @app.get("/admin", response_class=HTMLResponse)
+@require_admin
 async def admin_dashboard(request: Request):
     user = get_current_user(request)
-    if not user or user.get("email") != ADMIN_EMAIL:
-        return HTMLResponse("<h3>Access denied: Admins only.</h3>", status_code=403)
     recordings = [
         doc.to_dict()
         for doc in firestore_client.collection("recordings")
@@ -279,18 +330,13 @@ async def admin_dashboard(request: Request):
     return templates.TemplateResponse("admin.html", {"request": request, "recordings": recordings, "user": user})
 
 @app.get("/import-texts", response_class=HTMLResponse)
+@require_admin
 async def import_texts_page(request: Request):
-    user = get_current_user(request)
-    if not user or user.get("email") != ADMIN_EMAIL:
-        return HTMLResponse("<h3>Access denied: Admins only.</h3>", status_code=403)
     return templates.TemplateResponse("import_texts.html", {"request": request, "message": None})
 
 @app.post("/import-texts", response_class=HTMLResponse)
+@require_admin
 async def import_texts_upload(request: Request, file: UploadFile = File(...)):
-    user = get_current_user(request)
-    if not user or user.get("email") != ADMIN_EMAIL:
-        return HTMLResponse("<h3>Access denied: Admins only.</h3>", status_code=403)
-
     content = await file.read()
     text_list = [row.strip() for row in content.decode("utf-8").splitlines() if row]
     add_text_entries(text_list)
@@ -298,10 +344,9 @@ async def import_texts_upload(request: Request, file: UploadFile = File(...)):
     return templates.TemplateResponse("import_texts.html", {"request": request, "message": message})
 
 @app.get("/progress", response_class=HTMLResponse)
+@require_admin
 async def progress_page(request: Request):
     user = get_current_user(request)
-    if not user or user.get("email") != ADMIN_EMAIL:
-        return HTMLResponse("<h3>Access denied: Admins only.</h3>", status_code=403)
     stats = get_recording_progress()
     return templates.TemplateResponse("progress.html", {"request": request, "user": user, "stats": stats})
 
@@ -309,21 +354,27 @@ async def progress_page(request: Request):
 # Next Text API
 # ---------------------------------------
 @app.get("/next-text")
-async def next_text_api(request: Request):
+async def next_text(request: Request):
     user = get_current_user(request)
     if not user:
         return JSONResponse({"error": "Unauthorized"}, status_code=401)
-    user_email = user.get("email")
-    user_name = user.get("name") or user_email
-    next_text = get_text_for_user(user_email=user_email, user_name=user_name)
-    return JSONResponse(next_text or {"id": None, "text": None})
+
+    user_email = user.get("email") or ""
+    found = get_next_unseen_text_for_user(user_email)
+    if not found:
+        return JSONResponse({"done": True, "message": "No more texts available"}, status_code=200)
+
+    text_id, text = found
+    return JSONResponse({"text_id": text_id, "text": text}, status_code=200)
 
 # ---------------------------------------
-# Record Page
+# Record Page (standalone)
 # ---------------------------------------
 @app.get("/record", response_class=HTMLResponse)
 async def record_page(request: Request):
     user = get_current_user(request)
+    if not user:
+        return RedirectResponse(url="/login")
     user_name = user.get("name") or user.get("email")
     user_email = user.get("email")
     next_text = get_text_for_user(user_email=user_email, user_name=user_name)
@@ -358,8 +409,243 @@ async def list_names():
     }
 
 # ---------------------------------------
+# My Recordings (with pagination)
+# ---------------------------------------
+@app.get("/my-recordings")
+async def my_recordings(request: Request, last_id: str = None, limit: int = 10):
+    user = get_current_user(request)
+    if not user:
+        return JSONResponse({"error": "Unauthorized"}, status_code=401)
+
+    user_email = user.get("email")
+    query = (
+        firestore_client.collection("recordings")
+        .where("user_email", "==", user_email)
+        .order_by("timestamp", direction=firestore.Query.DESCENDING)
+        .limit(limit)
+    )
+
+    if last_id:
+        last_doc = firestore_client.collection("recordings").document(last_id).get()
+        if last_doc.exists:
+            query = query.start_after(last_doc)
+
+    docs = query.stream()
+    recordings = []
+    for doc in docs:
+        data = doc.to_dict()
+        recordings.append({
+            "id": doc.id,
+            "audio_url": data.get("audio_url"),
+            "text": data.get("transcript"),
+            "created_at": data.get("timestamp")
+        })
+
+    return {"recordings": recordings}
+
+@app.delete("/delete-recording/{recording_id}")
+async def delete_recording(recording_id: str, request: Request):
+    user = get_current_user(request)
+    if not user:
+        return JSONResponse({"error": "Unauthorized"}, status_code=401)
+
+    doc_ref = firestore_client.collection("recordings").document(recording_id)
+    snapshot = doc_ref.get()
+    if not snapshot.exists:
+        return JSONResponse({"error": "Recording not found"}, status_code=404)
+
+    # Verify ownership
+    data = snapshot.to_dict()
+    if data.get("user_email") != user.get("email"):
+        return JSONResponse({"error": "Forbidden"}, status_code=403)
+
+    doc_ref.delete()
+    return {"status": "deleted"}
+
+# ---------------------------------------
+# Admin: Voice Stats (with daily trend)
+# ---------------------------------------
+@app.get("/admin/voice-stats")
+@require_admin
+async def voice_stats(request: Request):
+    stats = {}
+
+    # 📊 TEXTS COLLECTION (names)
+    texts_ref = firestore_client.collection("texts")
+    text_docs = texts_ref.stream()
+
+    total_texts = 0
+    unique_names = set()
+    for doc in text_docs:
+        total_texts += 1
+        data = doc.to_dict()
+        name_text = (data.get("text") or "").strip()
+        if name_text:
+            unique_names.add(name_text)
+
+    # 🎧 RECORDINGS COLLECTION
+    recordings_ref = firestore_client.collection("recordings")
+    rec_docs = recordings_ref.stream()
+
+    total_recordings = 0
+    contributors = defaultdict(lambda: {"recordings": 0, "unique_names": set()})
+    daily_counter = Counter()
+
+    # last 30 days
+    today = datetime.now(timezone.utc).date()
+    cutoff_date = today - timedelta(days=30)
+
+    for doc in rec_docs:
+        total_recordings += 1
+        data = doc.to_dict()
+
+        email = (data.get("user_email") or "").strip()
+        name_text = (data.get("transcript") or "").strip()
+        timestamp = data.get("timestamp")
+
+        contributors[email]["recordings"] += 1
+        if name_text:
+            contributors[email]["unique_names"].add(name_text)
+
+        # daily trend
+        if timestamp:
+            if hasattr(timestamp, "to_datetime"):
+                ts = timestamp.to_datetime().date()
+            elif isinstance(timestamp, datetime):
+                ts = timestamp.date()
+            else:
+                ts = None
+            if ts and ts >= cutoff_date:
+                daily_counter[str(ts)] += 1
+
+    # fill missing days
+    daily_trend = []
+    for i in range(30):
+        d = cutoff_date + timedelta(days=i+1)
+        daily_trend.append({
+            "date": str(d),
+            "count": daily_counter.get(str(d), 0)
+        })
+
+    # Final Stats
+    stats["total_texts"] = total_texts
+    stats["total_unique_names"] = len(unique_names)
+    stats["total_recordings"] = total_recordings
+    stats["pending_count"] = total_texts - total_recordings
+    stats["total_contributors"] = len(contributors)
+
+    contributor_list = []
+    for email, cstats in contributors.items():
+        contributor_list.append({
+            "email": email or "(unknown)",
+            "total_recordings": cstats["recordings"],
+            "unique_names_recorded": len(cstats["unique_names"])
+        })
+    contributor_list.sort(key=lambda x: x["total_recordings"], reverse=True)
+    stats["contributors"] = contributor_list
+
+    if stats["total_unique_names"] > 0:
+        coverage = (total_recordings / stats["total_unique_names"]) * 100
+        stats["coverage_percent"] = round(coverage, 2)
+    else:
+        stats["coverage_percent"] = 0
+
+    stats["daily_trend"] = daily_trend
+    return JSONResponse(stats)
+
+# ---------------------------------------
+# Skip Flow
+# ---------------------------------------
+USER_SKIPS_COLLECTION = "user_skips"
+
+def make_skip_id(user_email: str, text_id: str) -> str:
+    return f"{user_email}|{text_id}"
+
+def get_user_skipped_ids(user_email: str) -> set[str]:
+    """Return set of text_ids this user has skipped."""
+    q = (firestore_client.collection(USER_SKIPS_COLLECTION)
+         .where("user_email", "==", user_email)
+         .stream())
+    out = set()
+    for d in q:
+        data = d.to_dict() or {}
+        tid = data.get("text_id")
+        if tid:
+            out.add(tid)
+    return out
+
+def get_next_unseen_text_for_user(user_email: str, batch_size: int = 50) -> Optional[tuple[str, str]]:
+    """
+    Returns (text_id, text) for the next text the user has NOT recorded AND NOT skipped.
+    Scans in small batches to avoid large not-in queries.
+    """
+    skipped = get_user_skipped_ids(user_email)
+
+    # Query only unrecorded texts (cheap single-field filter).
+    # Iterate in small batches, skipping any the user has already skipped.
+    start_after = None
+    while True:
+        base_query = (firestore_client.collection("texts")
+                      .where("recorded", "==", False)
+                      .limit(batch_size))
+        if start_after:
+            base_query = base_query.start_after(start_after)
+
+        docs = list(base_query.stream())
+        if not docs:
+            return None
+
+        for d in docs:
+            data = d.to_dict() or {}
+            tid = d.id
+            tname = (data.get("text") or "").strip()
+            if not tname:
+                continue
+            if tid in skipped:
+                continue
+            # Found a good candidate
+            return (tid, tname)
+
+        # advance pagination
+        start_after = docs[-1]
+
+@app.post("/skip-text")
+async def skip_text(
+    request: Request,
+    text_id: str = Form(...),
+    text: str = Form("")
+):
+    user = get_current_user(request)
+    if not user:
+        return JSONResponse({"error": "Unauthorized"}, status_code=401)
+
+    user_email = user.get("email") or ""
+    user_name = user.get("name") or user_email
+
+    if not text_id:
+        return JSONResponse({"error": "Missing text_id"}, status_code=400)
+
+    # Idempotent write keyed by user+text_id
+    doc_id = make_skip_id(user_email, text_id)
+    firestore_client.collection(USER_SKIPS_COLLECTION).document(doc_id).set({
+        "user_email": user_email,
+        "user_name": user_name,
+        "text_id": text_id,
+        "text": text,
+        "status": "skipped",
+        "timestamp": datetime.utcnow()
+    }, merge=True)
+
+    logger.info(f"[Skip] {user_email} skipped text_id={text_id} ({text})")
+    return JSONResponse({"ok": True})
+
+# ---------------------------------------
 # Health Check
 # ---------------------------------------
+@app.get("/healthz")
+async def healthz():
+    return {"ok": True}
+
 @app.get("/ping")
 def ping():
     return {"message": "pong"}

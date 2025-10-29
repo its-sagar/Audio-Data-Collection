@@ -5,58 +5,327 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <script src="https://cdn.tailwindcss.com"></script>
   <script defer src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <style>
     [x-cloak] { display: none !important; }
-
-    /* Better font scaling for mobile */
-    body {
-      font-size: 16px;
-      line-height: 1.5;
-    }
-
+    body { font-size: 16px; line-height: 1.5; }
     @media (max-width: 640px) {
-      body {
-        font-size: 17px;
-        line-height: 1.6;
-      }
-
-      h1, h2, h3 {
-        line-height: 1.3;
-      }
+      body { font-size: 17px; line-height: 1.6; }
+      h1, h2, h3 { line-height: 1.3; }
     }
+    .disabled { opacity: 0.5; pointer-events: none; }
   </style>
 </head>
 
 <body class="bg-gradient-to-br from-indigo-50 to-blue-100 min-h-screen font-sans text-gray-800">
 
-  <div 
-    x-data="{ tab: 'record' }"
+  <div
+    x-data="dashboardTabs()"
+    x-init="if(tab==='myrecordings') loadRecordings()"
     class="flex flex-col min-h-screen w-full max-w-lg mx-auto bg-white shadow-lg rounded-t-3xl overflow-hidden relative sm:max-w-md sm:rounded-3xl sm:shadow-xl">
 
     <!-- Main Content -->
-    <div class="flex-1 overflow-y-auto p-4 sm:p-6">
+    <div class="flex-1 overflow-y-auto p-4 sm:p-6" id="scroll-container" @scroll="checkScroll">
+
+      <!-- Record Tab -->
       <template x-if="tab === 'record'">
         <div x-transition>
-          {% include 'components/record_tab.html' %}
+          <div class="record-container relative bg-white rounded-2xl shadow-xl p-6">
+            <h2 class="text-2xl font-bold text-indigo-700 mb-4">🪷 Add Vaani</h2>
+
+            <div class="flex items-center gap-3 mb-3">
+              <label for="text" class="text-gray-600 font-medium whitespace-nowrap">Text:</label>
+              <input id="text" type="text" class="border flex-1 p-2 rounded"
+                     value="{{ next_text.text if next_text else '' }}"
+                     placeholder="Enter Name...">
+              <input id="text_id" type="hidden" value="{{ next_text.id if next_text else '' }}">
+            </div>
+
+            <audio id="audioPlayback" controls class="mt-2 w-full hidden"></audio>
+
+            <div class="flex flex-wrap justify-center gap-3 mt-4">
+              <button id="recordBtn"
+                      class="bg-indigo-600 text-white px-6 py-2 rounded-full flex items-center gap-2 transition-all duration-300 hover:scale-105">
+                🎙️ <span>Record</span>
+              </button>
+
+              <button id="uploadBtn"
+                      class="bg-green-600 text-white px-6 py-2 rounded-full flex items-center gap-2 transition-all duration-300 hover:scale-105 disabled:opacity-50"
+                      disabled>
+                ⬆️ <span>Add</span>
+              </button>
+
+              <button id="skipBtn"
+                      class="bg-gray-200 text-gray-900 px-6 py-2 rounded-full flex items-center gap-2 transition-all duration-300 hover:scale-105">
+                ⏭️ <span>Skip</span>
+              </button>
+            </div>
+
+            <div id="statusOverlay"
+                 class="absolute inset-0 bg-gray-100 bg-opacity-70 flex items-center justify-center text-lg text-indigo-600 font-semibold hidden animate-pulse">
+              Working…
+            </div>
+
+            <style>
+              @keyframes pulse-glow {
+                0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
+                50% { box-shadow: 0 0 15px 5px rgba(239, 68, 68, 0.2); }
+              }
+              .recording { background-color: #ef4444 !important; animation: pulse-glow 1s infinite; }
+            </style>
+
+            <script>
+              (function () {
+                let mediaRecorder, chunks = [], isRecording = false, recordedBlob = null;
+                const recordBtn = document.getElementById("recordBtn");
+                const uploadBtn = document.getElementById("uploadBtn");
+                const skipBtn = document.getElementById("skipBtn");
+                const audioPlayback = document.getElementById("audioPlayback");
+                const overlay = document.getElementById("statusOverlay");
+                const textInput = document.getElementById("text");
+                const textIdInput = document.getElementById("text_id");
+
+                function setBusy(msg = "Working…") {
+                  overlay.textContent = msg;
+                  overlay.classList.remove("hidden");
+                }
+                function clearBusy(delayMs = 600) {
+                  setTimeout(() => overlay.classList.add("hidden"), delayMs);
+                }
+                function setButtonsEnabled(enabled) {
+                  const method = enabled ? "remove" : "add";
+                  recordBtn.classList[method]("disabled");
+                  uploadBtn.classList[method]("disabled");
+                  skipBtn.classList[method]("disabled");
+                  uploadBtn.disabled = !enabled || !recordedBlob;
+                }
+
+                recordBtn.onclick = async () => {
+                  if (!isRecording) {
+                    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                    mediaRecorder = new MediaRecorder(stream);
+                    chunks = [];
+                    mediaRecorder.start();
+                    isRecording = true;
+
+                    recordBtn.classList.add("recording");
+                    recordBtn.querySelector("span").innerText = "Stop";
+
+                    mediaRecorder.ondataavailable = e => chunks.push(e.data);
+                    mediaRecorder.onstop = () => {
+                      recordedBlob = new Blob(chunks, { type: 'audio/webm' });
+                      const url = URL.createObjectURL(recordedBlob);
+                      audioPlayback.src = url;
+                      audioPlayback.classList.remove("hidden");
+                      uploadBtn.disabled = false;
+                    };
+                  } else {
+                    mediaRecorder.stop();
+                    recordBtn.classList.remove("recording");
+                    recordBtn.querySelector("span").innerText = "Record";
+                    isRecording = false;
+                  }
+                };
+
+                uploadBtn.onclick = async () => {
+                  if (!recordedBlob) return alert("Please record first!");
+                  const name = textInput.value.trim();
+                  const tid = textIdInput.value.trim();
+                  if (!name || !tid) return alert("No current name to upload.");
+
+                  setBusy("Uploading…");
+                  setButtonsEnabled(false);
+
+                  const formData = new FormData();
+                  formData.append("file", recordedBlob, "recording.webm");
+                  formData.append("text", name);
+                  formData.append("text_id", tid);
+
+                  try {
+                    const res = await fetch("/upload-audio", { method: "POST", body: formData });
+                    const data = await res.json();
+                    if (!res.ok) throw new Error(data?.error || `Server error: ${res.status}`);
+
+                    overlay.textContent = "Uploaded ✅";
+                    recordedBlob = null;
+                    uploadBtn.disabled = true;
+                    audioPlayback.classList.add("hidden");
+                    await fetchNextText();
+                    clearBusy(700);
+                  } catch (err) {
+                    console.error("❌ Upload error:", err);
+                    overlay.textContent = "❌ Upload failed";
+                    clearBusy(1200);
+                  } finally {
+                    setButtonsEnabled(true);
+                  }
+                };
+
+                skipBtn.onclick = async () => {
+                  const name = textInput.value.trim();
+                  const tid = textIdInput.value.trim();
+                  if (!tid) return alert("No current name to skip.");
+
+                  setBusy("Skipping…");
+                  setButtonsEnabled(false);
+
+                  try {
+                    const form = new FormData();
+                    form.append("text_id", tid);
+                    form.append("text", name);
+                    const res = await fetch("/skip-text", { method: "POST", body: form });
+                    const data = await res.json();
+                    if (!res.ok || !data?.ok) throw new Error(data?.error || "Skip failed");
+
+                    overlay.textContent = "Skipped ✅";
+                    recordedBlob = null;
+                    uploadBtn.disabled = true;
+                    audioPlayback.classList.add("hidden");
+                    await fetchNextText();
+                    clearBusy(600);
+                  } catch (e) {
+                    console.error(e);
+                    overlay.textContent = "❌ Skip failed";
+                    clearBusy(1200);
+                  } finally {
+                    setButtonsEnabled(true);
+                  }
+                };
+
+                async function fetchNextText() {
+                  try {
+                    const res = await fetch("/next-text");
+                    const data = await res.json();
+                    const nextText = data?.text || "";
+                    const nextId = data?.text_id || data?.id || "";
+                    if (!nextText || !nextId) {
+                      textInput.value = "All recordings complete!";
+                      textIdInput.value = "";
+                      return;
+                    }
+                    textInput.value = nextText;
+                    textIdInput.value = nextId;
+                  } catch (e) {
+                    console.error("Failed to fetch next text:", e);
+                  }
+                }
+
+                (function initIfEmpty() {
+                  const hasInitial = (textInput.value.trim().length > 0) && (textIdInput.value.trim().length > 0);
+                  if (!hasInitial) fetchNextText();
+                })();
+              })();
+            </script>
+          </div>
         </div>
       </template>
 
+      <!-- Search Tab -->
       <template x-if="tab === 'search'">
         <div x-transition>
           {% include 'components/search_tab.html' %}
         </div>
       </template>
 
-      <template x-if="tab === 'progress'">
+      <!-- My Recordings Tab -->
+      <template x-if="tab === 'myrecordings'">
         <div x-transition>
-          {% include 'components/progress_tab.html' %}
+          <h2 class="text-lg font-semibold mb-4 text-indigo-700">🎧 My Recordings</h2>
+
+          <template x-if="loading && recordings.length === 0">
+            <p class="text-gray-500">Loading recordings...</p>
+          </template>
+
+          <template x-if="!loading && recordings.length === 0">
+            <p class="text-gray-500">No recordings yet.</p>
+          </template>
+
+          <div class="space-y-4">
+            <template x-for="rec in recordings" :key="rec.id">
+              <div class="flex items-start justify-between p-3 bg-gray-50 rounded-lg shadow-sm">
+                <div class="flex-1 pr-2">
+                  <p class="font-medium text-gray-800 truncate" x-text="rec.text"></p>
+                  <audio :src="rec.audio_url" controls class="mt-1 w-full"></audio>
+                  <p class="text-xs text-gray-400 mt-1" x-text="formatDate(rec.created_at)"></p>
+                </div>
+                <div class="flex flex-col space-y-2 pl-2">
+                  <a :href="rec.audio_url" download class="text-green-600 hover:text-green-800 text-xl" title="Download">📥</a>
+                  <button @click="deleteRecording(rec.id)" class="text-red-500 hover:text-red-700 text-xl" title="Delete">🗑️</button>
+                </div>
+              </div>
+            </template>
+          </div>
+
+          <div x-show="loading && recordings.length > 0" class="text-center py-4 text-gray-400 text-sm">Loading more...</div>
+          <div x-show="allLoaded" class="text-center py-4 text-gray-400 text-sm">No more recordings.</div>
         </div>
       </template>
 
-      {% if user.email == ADMIN_EMAIL %}
+      <!-- Admin Tab -->
+      {% if is_admin %}
       <template x-if="tab === 'admin'">
         <div x-transition>
-          {% include 'components/admin_tab.html' %}
+          <div class="bg-white rounded-2xl shadow-xl p-6 space-y-6" x-data="adminStats()" x-init="loadStats()">
+            <h2 class="text-2xl font-bold text-indigo-700 mb-2">⚙️ Admin Tools</h2>
+            <div class="flex flex-wrap gap-3 mb-4">
+              <a href="/import-texts" class="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700">📥 Import CSV</a>
+              <a href="/admin" class="bg-gray-600 text-white px-4 py-2 rounded-lg hover:bg-gray-700">📋 View All Recordings</a>
+              <button @click="loadStats()" class="bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700">🔄 Refresh</button>
+            </div>
+
+            <h3 class="text-xl font-semibold text-indigo-700 mb-3">📊 Voice Dataset Stats</h3>
+
+            <template x-if="loading">
+              <p class="text-gray-500">Loading stats...</p>
+            </template>
+
+            <template x-if="error">
+              <p class="text-red-600" x-text="error"></p>
+            </template>
+
+            <template x-if="stats && !loading && !error">
+              <div class="space-y-3">
+                <div class="grid grid-cols-2 gap-4 text-sm sm:text-base">
+                  <p><strong>Total Texts:</strong> <span x-text="stats.total_texts"></span></p>
+                  <p><strong>Total Unique Names:</strong> <span x-text="stats.total_unique_names"></span></p>
+                  <p><strong>Total Recordings:</strong> <span x-text="stats.total_recordings"></span></p>
+                  <p><strong>Total Contributors:</strong> <span x-text="stats.total_contributors"></span></p>
+                  <p><strong>Pending Recordings:</strong> <span x-text="stats.pending_count"></span></p>
+                  <p><strong>Coverage %:</strong> <span x-text="(stats.coverage_percent ?? 0) + '%'"></span></p>
+                </div>
+
+                <h4 class="text-lg font-semibold mt-4">👥 Contributors</h4>
+                <div class="overflow-x-auto border border-gray-200 rounded-lg">
+                  <table class="w-full text-sm">
+                    <thead class="bg-gray-100 border-b border-gray-300">
+                      <tr>
+                        <th class="px-2 py-2 text-left">Email</th>
+                        <th class="px-2 py-2 text-right">Recordings</th>
+                        <th class="px-2 py-2 text-right">Unique Names</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <template x-if="(!stats.contributors || stats.contributors.length === 0)">
+                        <tr><td class="px-2 py-3 text-gray-500" colspan="3">No contributors yet.</td></tr>
+                      </template>
+                      <template x-for="contrib in (stats.contributors || [])" :key="contrib.email">
+                        <tr class="border-b hover:bg-gray-50">
+                          <td class="px-2 py-2" x-text="contrib.email"></td>
+                          <td class="px-2 py-2 text-right" x-text="contrib.total_recordings"></td>
+                          <td class="px-2 py-2 text-right" x-text="contrib.unique_names_recorded"></td>
+                        </tr>
+                      </template>
+                    </tbody>
+                  </table>
+                </div>
+
+                <div x-show="stats && stats.daily_trend && stats.daily_trend.length > 0" class="mt-6">
+                  <h4 class="text-lg font-semibold mb-2">📈 Daily Recording Trend (Last 30 Days)</h4>
+                  <canvas id="trendChart" class="w-full h-48"></canvas>
+                </div>
+              </div>
+            </template>
+          </div>
         </div>
       </template>
       {% endif %}
@@ -64,55 +333,199 @@
 
     <!-- Bottom Navigation Bar -->
     <nav class="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 flex justify-around items-center h-16 shadow-lg max-w-lg mx-auto sm:max-w-md">
-      
-      <!-- Record Tab -->
-      <button 
-        @click="tab='record'"
-        :class="tab==='record' ? 'text-indigo-700 font-semibold border-t-4 border-indigo-700 pt-1' : 'text-gray-500'"
-        class="flex flex-col items-center transition-all duration-200 text-sm sm:text-base">
-        🎤
-        <span class="text-xs sm:text-sm">Record</span>
+      <button @click="tab='record'" :class="tab==='record' ? 'text-indigo-700 font-semibold border-t-4 border-indigo-700 pt-1' : 'text-gray-500'"
+              class="flex flex-col items-center transition-all duration-200 text-sm sm:text-base">
+        🎤 <span class="text-xs sm:text-sm">Record</span>
       </button>
 
-      <!-- Search Tab -->
-      <button 
-        @click="tab='search'"
-        :class="tab==='search' ? 'text-indigo-700 font-semibold border-t-4 border-indigo-700 pt-1' : 'text-gray-500'"
-        class="flex flex-col items-center transition-all duration-200 text-sm sm:text-base">
-        🔍
-        <span class="text-xs sm:text-sm">Search</span>
+      <button @click="tab='search'" :class="tab==='search' ? 'text-indigo-700 font-semibold border-t-4 border-indigo-700 pt-1' : 'text-gray-500'"
+              class="flex flex-col items-center transition-all duration-200 text-sm sm:text-base">
+        🔍 <span class="text-xs sm:text-sm">Search</span>
       </button>
 
-      <!-- Progress Tab -->
-      <button 
-        @click="tab='progress'"
-        :class="tab==='progress' ? 'text-indigo-700 font-semibold border-t-4 border-indigo-700 pt-1' : 'text-gray-500'"
-        class="flex flex-col items-center transition-all duration-200 text-sm sm:text-base">
-        📊
-        <span class="text-xs sm:text-sm">Progress</span>
+      <button @click="tab='myrecordings'; resetAndLoadRecordings()" :class="tab==='myrecordings' ? 'text-indigo-700 font-semibold border-t-4 border-indigo-700 pt-1' : 'text-gray-500'"
+              class="flex flex-col items-center transition-all duration-200 text-sm sm:text-base">
+        🪄 <span class="text-xs sm:text-sm">My Recordings</span>
       </button>
 
-      <!-- Admin Tab -->
-      {% if user.email == ADMIN_EMAIL %}
-      <button 
-        @click="tab='admin'"
-        :class="tab==='admin' ? 'text-indigo-700 font-semibold border-t-4 border-indigo-700 pt-1' : 'text-gray-500'"
-        class="flex flex-col items-center transition-all duration-200 text-sm sm:text-base">
-        ⚙️
-        <span class="text-xs sm:text-sm">Admin</span>
+      {% if is_admin %}
+      <button @click="tab='admin'" :class="tab==='admin' ? 'text-indigo-700 font-semibold border-t-4 border-indigo-700 pt-1' : 'text-gray-500'"
+              class="flex flex-col items-center transition-all duration-200 text-sm sm:text-base">
+        ⚙️ <span class="text-xs sm:text-sm">Admin</span>
       </button>
       {% endif %}
-
-      <!-- Logout -->
-      <button 
-        @click="window.location='/logout'"
-        class="flex flex-col items-center text-gray-500 hover:text-indigo-600 transition-all duration-200 text-sm sm:text-base">
-        🚪
-        <span class="text-xs sm:text-sm">Logout</span>
-      </button>
     </nav>
-
   </div>
+
+  <!-- Alpine.js logic -->
+  <script>
+    function dashboardTabs() {
+      return {
+        tab: 'record',
+        recordings: [],
+        loading: false,
+        allLoaded: false,
+        lastDocId: null,
+        pageSize: 10,
+
+        async loadRecordings() {
+          if (this.loading || this.allLoaded) return;
+          this.loading = true;
+          try {
+            const url = this.lastDocId
+              ? `/my-recordings?last_id=${encodeURIComponent(this.lastDocId)}&limit=${this.pageSize}`
+              : `/my-recordings?limit=${this.pageSize}`;
+            const res = await fetch(url);
+            if (res.ok) {
+              const data = await res.json();
+              const newRecs = data.recordings || [];
+              if (newRecs.length === 0) {
+                this.allLoaded = true;
+              } else {
+                this.recordings.push(...newRecs);
+                this.lastDocId = newRecs[newRecs.length - 1].id;
+              }
+            } else {
+              console.error('Failed to fetch recordings');
+            }
+          } catch (err) {
+            console.error('Error loading recordings', err);
+          } finally {
+            this.loading = false;
+          }
+        },
+
+        resetAndLoadRecordings() {
+          this.recordings = [];
+          this.lastDocId = null;
+          this.allLoaded = false;
+          this.loadRecordings();
+        },
+
+        async deleteRecording(id) {
+          if (!confirm('Are you sure you want to delete this recording?')) return;
+          try {
+            const res = await fetch(`/delete-recording/${id}`, { method: 'DELETE' });
+            if (res.ok) {
+              this.recordings = this.recordings.filter(r => r.id !== id);
+            } else {
+              alert('Failed to delete recording.');
+            }
+          } catch (err) {
+            console.error('Error deleting recording', err);
+          }
+        },
+
+        formatDate(val) {
+          if (!val) return '';
+          try {
+            if (typeof val === 'string') {
+              const d = new Date(val);
+              if (!isNaN(d)) return d.toLocaleString();
+            } else if (typeof val === 'object') {
+              const sec = val._seconds ?? val.seconds;
+              if (typeof sec === 'number') {
+                const d = new Date(sec * 1000);
+                return d.toLocaleString();
+              }
+            }
+          } catch (_) {}
+          return String(val);
+        },
+
+        checkScroll() {
+          const el = document.getElementById('scroll-container');
+          if (!el) return;
+          const threshold = 200;
+          const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - threshold;
+          if (atBottom) this.loadRecordings();
+        }
+      }
+    }
+
+    function adminStats() {
+      return {
+        stats: null,
+        loading: true,
+        error: null,
+        _chart: null,
+
+        async loadStats() {
+          this.loading = true;
+          this.error = null;
+          try {
+            const res = await fetch('/admin/voice-stats', { headers: { 'Accept': 'application/json' } });
+            if (!res.ok) {
+              this.error = res.status === 403
+                ? 'Access denied (403). You must be an admin to view stats.'
+                : `Failed to load stats (HTTP ${res.status}).`;
+              this.loading = false;
+              return;
+            }
+            const data = await res.json();
+            this.stats = data;
+            this.loading = false;
+
+            if (data.daily_trend && Array.isArray(data.daily_trend) && data.daily_trend.length > 0) {
+              this.renderChart(data.daily_trend);
+            } else {
+              this.destroyChart();
+            }
+          } catch (e) {
+            console.error(e);
+            this.error = 'Failed to load stats.';
+            this.loading = false;
+          }
+        },
+
+        renderChart(trend) {
+          try {
+            if (typeof Chart === 'undefined') return;
+            const ctx = document.getElementById('trendChart');
+            if (!ctx) return;
+
+            const labels = trend.map(item => item.date);
+            const counts = trend.map(item => item.count);
+
+            this.destroyChart();
+
+            this._chart = new Chart(ctx, {
+              type: 'line',
+              data: {
+                labels,
+                datasets: [{
+                  label: 'Recordings per Day',
+                  data: counts,
+                  borderColor: '#4f46e5',
+                  backgroundColor: 'rgba(79, 70, 229, 0.15)',
+                  fill: true,
+                  tension: 0.3,
+                  pointRadius: 2
+                }]
+              },
+              options: {
+                responsive: true,
+                plugins: { legend: { display: false } },
+                scales: {
+                  x: { ticks: { maxTicksLimit: 7 }, grid: { display: false } },
+                  y: { beginAtZero: true, precision: 0 }
+                }
+              }
+            });
+          } catch (e) {
+            console.error('Chart render failed', e);
+          }
+        },
+
+        destroyChart() {
+          if (this._chart) {
+            try { this._chart.destroy(); } catch (_) {}
+            this._chart = null;
+          }
+        }
+      }
+    }
+  </script>
 
 </body>
 </html>

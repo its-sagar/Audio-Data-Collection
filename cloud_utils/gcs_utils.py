@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 _firestore_client = None
 _storage_client = None
 
-BUCKET_NAME = "vaani-audios"
+BUCKET_NAME = "vaani-audios-data-collection"
 
 def get_clients():
     """Initialize and cache Firestore & Storage clients only once."""
@@ -52,6 +52,8 @@ def upload_to_gcs(file_data, filename, content_type):
     except Exception as e:
         logger.error(f"❌ Failed to upload file '{filename}' to GCS: {e}", exc_info=True)
         raise
+
+
 
 # -----------------------------------
 # Firestore Operations
@@ -156,20 +158,27 @@ def ensure_user_text_exists(user_name: str):
 
 def get_text_for_user(user_email: str, user_name: str):
     texts_ref = firestore_client.collection("texts")
-    own_name_recorded = has_user_recorded_own_name(user_email= user_email, user_name=user_name)
-    logger.info(f"[Text Fetch] User: {user_name} ({user_email}) | Own name recorded: {own_name_recorded}")
+    # own_name_recorded = has_user_recorded_own_name(user_email= user_email, user_name=user_name)
+    # logger.info(f"[Text Fetch] User: {user_name} ({user_email}) | Own name recorded: {own_name_recorded}")
 
     # Check if this user already recorded their own name
-    if not own_name_recorded:
-        ensure_user_text_exists(user_name)
-        user_texts = (
-            texts_ref
-            .where(filter=firestore.FieldFilter("text", "==", user_name))
-            .limit(1)
-            .stream()
-        )
-    else:
-        user_texts = (
+    # if not own_name_recorded:
+    #     ensure_user_text_exists(user_name)
+    #     user_texts = (
+    #         texts_ref
+    #         .where(filter=firestore.FieldFilter("text", "==", user_name))
+    #         .limit(1)
+    #         .stream()
+    #     )
+    # else:
+    #     user_texts = (
+    #     texts_ref
+    #     .where(filter=firestore.FieldFilter("recorded", "==", False))
+    #     .limit(1)
+    #     .stream()
+    # )
+        
+    user_texts = (
         texts_ref
         .where(filter=firestore.FieldFilter("recorded", "==", False))
         .limit(1)

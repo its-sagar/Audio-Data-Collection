@@ -33,11 +33,14 @@
           <div class="record-container relative bg-white rounded-2xl shadow-xl p-6">
             <h2 class="text-2xl font-bold text-indigo-700 mb-4">🪷 Add Vaani</h2>
 
-            <div class="flex items-center gap-3 mb-3">
-              <label for="text" class="text-gray-600 font-medium whitespace-nowrap">Text:</label>
-              <input id="text" type="text" class="border flex-1 p-2 rounded"
+            <div class="flex flex-col items-center gap-3 mb-3">
+              <label for="text" class="text-blue-900 font-medium whitespace-nowrap">Record Below Text</label>
+              <!-- <input id="text" type="text" class="border flex-1 p-2 rounded"
                      value="{{ next_text.text if next_text else '' }}"
-                     placeholder="Enter Name...">
+                     placeholder="Enter Name..."> -->
+              <div>
+                <p id="text" class="text-center text-gray-600 font-medium">{{ next_text.text if next_text else '' }}</p>
+              </div>
               <input id="text_id" type="hidden" value="{{ next_text.id if next_text else '' }}">
             </div>
 
@@ -129,7 +132,7 @@
 
                 uploadBtn.onclick = async () => {
                   if (!recordedBlob) return alert("Please record first!");
-                  const name = textInput.value.trim();
+                  const name = textInput.textContent.trim();
                   const tid = textIdInput.value.trim();
                   if (!name || !tid) return alert("No current name to upload.");
 
@@ -162,7 +165,7 @@
                 };
 
                 skipBtn.onclick = async () => {
-                  const name = textInput.value.trim();
+                  const name = textInput.textContent.trim();
                   const tid = textIdInput.value.trim();
                   if (!tid) return alert("No current name to skip.");
 
@@ -199,11 +202,11 @@
                     const nextText = data?.text || "";
                     const nextId = data?.text_id || data?.id || "";
                     if (!nextText || !nextId) {
-                      textInput.value = "All recordings complete!";
+                      textInput.textContent = "All recordings complete!";
                       textIdInput.value = "";
                       return;
                     }
-                    textInput.value = nextText;
+                    textInput.textContent = nextText;
                     textIdInput.value = nextId;
                   } catch (e) {
                     console.error("Failed to fetch next text:", e);
@@ -211,7 +214,7 @@
                 }
 
                 (function initIfEmpty() {
-                  const hasInitial = (textInput.value.trim().length > 0) && (textIdInput.value.trim().length > 0);
+                  const hasInitial = (textInput.textContent.trim().length > 0) && (textIdInput.value.trim().length > 0);
                   if (!hasInitial) fetchNextText();
                 })();
               })();
@@ -244,7 +247,7 @@
             <template x-for="rec in recordings" :key="rec.id">
               <div class="flex items-start justify-between p-3 bg-gray-50 rounded-lg shadow-sm">
                 <div class="flex-1 pr-2">
-                  <p class="font-medium text-gray-800 truncate" x-text="rec.text"></p>
+                  <p class="font-medium text-gray-800 truncate  whitespace-normal break-words leading-snug tracking-wide" x-text="rec.text"></p>
                   <audio :src="rec.audio_url" controls class="mt-1 w-full"></audio>
                   <p class="text-xs text-gray-400 mt-1" x-text="formatDate(rec.created_at)"></p>
                 </div>

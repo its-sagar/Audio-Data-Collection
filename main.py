@@ -251,6 +251,9 @@ async def upload_audio(
         data = await file.read()
         url = upload_to_gcs(data, file.filename, file.content_type)
 
+        # OR upload locally
+        # url = upload_to_local(data, file.filename)
+
         user_email = user.get("email")
         user_name = user.get("name") or user_email.split("@")[0].replace(".", " ").title()
 
@@ -414,10 +417,12 @@ async def list_names():
 @app.get("/my-recordings")
 async def my_recordings(request: Request, last_id: str = None, limit: int = 10):
     user = get_current_user(request)
+    print("*********user: ", user)
     if not user:
         return JSONResponse({"error": "Unauthorized"}, status_code=401)
 
     user_email = user.get("email")
+    print("#### email:", user_email)
     query = (
         firestore_client.collection("recordings")
         .where("user_email", "==", user_email)

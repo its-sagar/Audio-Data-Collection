@@ -26,4 +26,9 @@ ENV PORT=8080
 EXPOSE 8080
 
 # Run the app with uvicorn
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8080"]
+# CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8080"]
+
+# IMPORTANT: use shell form so $PORT is expanded
+CMD exec uvicorn main:app \
+    --host 0.0.0.0 \
+    --port $PORT
